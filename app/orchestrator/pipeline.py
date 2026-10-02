@@ -35,6 +35,7 @@ from app.orchestrator.prompts import (
     draft_with_hook_variant_prompt,
     plan_prompt,
 )
+from app.observability.langfuse import trace_pipeline
 from app.services.bandit_service import apply_ab_choice
 
 logger = logging.getLogger(__name__)
@@ -316,16 +317,26 @@ async def run_pipeline(
         logger.info("Job %s already done; skipping", job_id)
         return
 
-    try:
-        if job.job_type == JobType.campaign:
-            await run_campaign_pipeline(session, job, llm, bandit, on_status)
-            return
+    async with trace_pipeline(
+        job_id=job.id,
+        job_type=job.job_type.value,
+        brief=job.brief,
+        platform=job.platform.value if job.platform else None,
+        platforms=job.platforms,
+        ab_variants=job.ab_variants,
+        llm_model=job.llm_model,
+        prompt_template_id=job.prompt_template_id,
+    ):
+        try:
+            if job.job_type == JobType.campaign:
+                await run_campaign_pipeline(session, job, llm, bandit, on_status)
+                return
 
-        await _run_single_pipeline(session, job, llm, bandit, on_status)
-    except Exception as exc:
-        logger.exception("Pipeline failed for job %s", job_id)
-        job.status = JobStatus.failed
-        job.error_message = str(exc)[:2000]
-        await session.commit()
-        await on_status(job.id, JobStatus.failed, {"error": str(exc)})
-        raise
+            await _run_single_pipeline(session, job, llm, bandit, on_status)
+        except Exception as exc:
+            logger.exception("Pipeline failed for job %s", job_id)
+            job.status = JobStatus.failed
+            job.error_message = str(exc)[:2000]
+            await session.commit()
+            await on_status(job.id, JobStatus.failed, {"error": str(exc)})
+            raise

@@ -17,6 +17,7 @@ from app.db.models import (
     PromptTemplateStage,
 )
 from app.llm.gemini import LLMClient
+from app.observability.langfuse import record_cross_surface_score
 from app.orchestrator.helpers import (
     StatusCallback,
     critique_and_maybe_revise,
@@ -168,6 +169,17 @@ async def run_campaign_pipeline(
     job.cross_surface_score = score
     job.cross_surface_notes = (
         f"{notes} [consistency={consistency}, hook={hook}, cta={cta}]"
+    )
+    record_cross_surface_score(
+        job.id,
+        score,
+        notes=job.cross_surface_notes,
+        metadata={
+            "consistency": consistency,
+            "hook_alignment": hook,
+            "cta_alignment": cta,
+            "platforms": platforms,
+        },
     )
 
     cross_weight = settings.critic_reward_weight * 0.5

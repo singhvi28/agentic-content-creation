@@ -20,6 +20,7 @@ from app.db.models import (
     PromptTemplateStage,
 )
 from app.llm.gemini import LLMClient
+from app.observability.langfuse import record_critic_score
 from app.orchestrator.evaluator import critique_draft
 from app.orchestrator.prompts import revise_prompt
 
@@ -121,6 +122,21 @@ async def critique_and_maybe_revise(
         current_version.critic_score = critique.critic_score
         current_version.critic_notes = critique.critic_notes
         await session.commit()
+        record_critic_score(
+            job.id,
+            critique.critic_score,
+            notes=critique.critic_notes,
+            metadata={
+                "platform": plat,
+                "round": current_version.round,
+                "coherence": critique.coherence,
+                "on_topic": critique.on_topic,
+                "readability": critique.readability,
+                "repetition_penalty": critique.repetition_penalty,
+                "length_score": critique.length_score,
+                "arm_id": arm.arm_id,
+            },
+        )
         await on_status(
             job.id,
             JobStatus.critiquing,
@@ -187,6 +203,21 @@ async def critique_and_maybe_revise(
         current_version.critic_score = critique.critic_score
         current_version.critic_notes = critique.critic_notes
         await session.commit()
+        record_critic_score(
+            job.id,
+            critique.critic_score,
+            notes=critique.critic_notes,
+            metadata={
+                "platform": plat,
+                "round": current_version.round,
+                "coherence": critique.coherence,
+                "on_topic": critique.on_topic,
+                "readability": critique.readability,
+                "repetition_penalty": critique.repetition_penalty,
+                "length_score": critique.length_score,
+                "arm_id": arm.arm_id,
+            },
+        )
 
     if current_version.critic_score is not None:
         await soft_update_bandit(

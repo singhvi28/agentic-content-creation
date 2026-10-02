@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     llm_provider: str = "auto"
     # In-memory IP rate limit for generate/choose/feedback (0 disables)
     rate_limit_per_minute: int = 30
+    # Langfuse Observability
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+
+    @property
+    def is_langfuse_enabled(self) -> bool:
+        return bool(self.langfuse_public_key and self.langfuse_secret_key)
 
 
 @lru_cache

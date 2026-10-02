@@ -16,6 +16,7 @@ from app.db.models import (
     Job,
     Platform,
 )
+from app.observability.langfuse import record_ab_choice, record_human_feedback
 from app.schemas import ArmStats
 
 
@@ -96,6 +97,13 @@ async def apply_ab_choice(
     for arm_id in loser_arms:
         await _bump_arm(session, arm_id, 1)
 
+    record_ab_choice(
+        job_id=job.id,
+        winner_version_id=winner.id,
+        winner_style=winner_arm.split("|")[0] if winner_arm else None,
+        variant_index=winner.variant_index,
+    )
+
 
 async def apply_pack_feedback_to_bandit(
     session: AsyncSession,
@@ -171,6 +179,12 @@ async def record_feedback(
         await apply_pack_feedback_to_bandit(session, job, rating)
         await session.commit()
         await session.refresh(fb)
+        record_human_feedback(
+            job_id=job_id,
+            rating=rating,
+            scope=scope.value,
+            edited_text=edited_text,
+        )
         return fb
 
     if content_version_id is None:
@@ -190,4 +204,11 @@ async def record_feedback(
     await apply_feedback_to_bandit(session, content_version_id, rating)
     await session.commit()
     await session.refresh(fb)
+    record_human_feedback(
+        job_id=job_id,
+        rating=rating,
+        scope=scope.value,
+        edited_text=edited_text,
+        content_version_id=content_version_id,
+    )
     return fb

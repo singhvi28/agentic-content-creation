@@ -15,6 +15,7 @@ from app.llm.cursor import CursorLLMClient
 from app.llm.gemini import FakeLLMClient, GeminiClient
 from app.llm.litellm_client import LiteLLMClient
 from app.llm.logging_client import LoggingLLMClient, current_job_id
+from app.observability.langfuse import flush_langfuse
 from app.orchestrator.pipeline import run_pipeline
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,7 @@ async def on_startup(ctx: dict) -> None:
 
 async def on_shutdown(ctx: dict) -> None:
     logger.info("Arq worker stopped")
+    flush_langfuse()
 
 
 class WorkerSettings:

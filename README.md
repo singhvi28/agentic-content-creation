@@ -161,17 +161,16 @@ curl -s -X POST http://localhost:8000/content/{job_id}/feedback \
 
 ---
 
-## Streamlit UI
+## Frontend UI (React + TypeScript + Vite)
 
 ```bash
-source .venv/bin/activate
-pip install streamlit pandas   # if not already installed
-streamlit run frontend/streamlit_app.py
+cd frontend
+npm install
+npm run dev
 ```
 
-Opens a simple UI for generate → poll → feedback and `/bandit/stats`.
-Single mode includes an **A/B hook variants** control (Off / 2 / 3) and a pick-winner step when the job is `awaiting_choice`.
-Default API URL: `http://127.0.0.1:8000` (changeable in the sidebar).
+Opens the Studio UI at `http://localhost:5173` for content generation, A/B hook variant selection, campaign packs, prompt template management, job history, token analytics, and `/bandit/stats` inspection.
+Default API URL: `http://127.0.0.1:8000` (configurable in the UI settings modal).
 
 ---
 
@@ -206,13 +205,13 @@ app/
   db/            # SQLAlchemy models + async session
   llm/           # Cursor + Gemini + FakeLLM + LoggingLLMClient
   middleware/    # IP rate limit
+  observability/ # Langfuse tracing
   orchestrator/  # Pipeline helpers + campaign + evaluator + prompts
   platforms.py   # Platform presets (caps, tone, CTA, format)
   services/      # Bandit persistence helpers
   worker/        # Arq tasks
 alembic/         # Schema migrations (scripts/migrate.py)
-frontend/
-  streamlit_app.py
+frontend/        # React + TypeScript + Vite Studio UI
 tests/
 ```
 

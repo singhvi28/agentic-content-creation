@@ -64,12 +64,12 @@ def build_llm(
             critic_model=critic_model,
         )
 
-    if provider == "groq" or (provider == "auto" and settings.groq_api_key):
-        model = settings.litellm_model or "groq/llama-3.3-70b-versatile"
-        logger.info("Using LiteLLMClient (Groq) model=%s", model)
+    if provider == "groq" or (provider == "auto" and settings.groq_api_keys):
+        model = settings.litellm_model or "groq/openai/gpt-oss-20b"
+        logger.info("Using LiteLLMClient (Groq) model=%s keys=%d", model, len(settings.groq_api_keys))
         inner = LiteLLMClient(
             model=model,
-            api_key=settings.groq_api_key,
+            api_keys=settings.groq_api_keys,
             critic_model=model,
         )
         return LoggingLLMClient(

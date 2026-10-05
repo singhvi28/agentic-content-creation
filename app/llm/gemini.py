@@ -27,29 +27,50 @@ class GeminiClient:
         api_key: str | None = None,
         model: str | None = None,
         critic_model: str | None = None,
+        api_keys: list[str] | None = None,
     ) -> None:
         settings = get_settings()
-        self.api_key = api_key or settings.gemini_api_key
         self.model = model or settings.gemini_model
         self.critic_model = critic_model or settings.gemini_critic_model
-        self._client = None
+        
+        # Build list of available keys
+        if api_keys:
+            self.api_keys = [k.strip() for k in api_keys if k.strip()]
+        elif api_key:
+            self.api_keys = [api_key.strip()]
+        else:
+            self.api_keys = settings.gemini_api_keys
 
-    def _get_client(self):
-        if self._client is None:
+        self.api_key = self.api_keys[0] if self.api_keys else ""
+        self._clients: list[object] = []
+        self._current_index = 0
+
+    def _get_clients(self):
+        if not self._clients:
             from google import genai
 
-            if not self.api_key:
-                raise RuntimeError("GEMINI_API_KEY is not set")
-            self._client = genai.Client(api_key=self.api_key)
-        return self._client
+            if not self.api_keys:
+                raise RuntimeError("No GEMINI_API_KEY is configured in settings or environment")
+            for k in self.api_keys:
+                self._clients.append(genai.Client(api_key=k))
+        return self._clients
+
+    def _next_client(self):
+        clients = self._get_clients()
+        client = clients[self._current_index % len(clients)]
+        self._current_index = (self._current_index + 1) % len(clients)
+        return client
 
     async def _call(self, model: str, prompt: str, temperature: float) -> str:
         from google.genai import errors as genai_errors
 
-        client = self._get_client()
-        delay = 2.0
+        clients = self._get_clients()
+        total_attempts = max(len(clients) * 2, 4)
+        delay = 1.5
         last_exc: Exception | None = None
-        for attempt in range(4):
+
+        for attempt in range(total_attempts):
+            client = self._next_client()
             try:
                 response = await client.aio.models.generate_content(
                     model=model,
@@ -59,17 +80,32 @@ class GeminiClient:
                 return (getattr(response, "text", None) or "").strip()
             except genai_errors.ClientError as exc:
                 last_exc = exc
-                if getattr(exc, "status_code", None) == 429 and attempt < 3:
+                status = getattr(exc, "status_code", None)
+                if status == 429:
                     logger.warning(
-                        "Gemini 429 on %s (attempt %s); sleeping %.1fs",
+                        "Gemini 429 on %s (attempt %s/%s). Rotating key pool...",
                         model,
                         attempt + 1,
-                        delay,
+                        total_attempts,
                     )
+                    # Rotate immediately to the next key before sleeping
                     await asyncio.sleep(delay)
-                    delay *= 2
+                    delay = min(delay * 1.5, 10.0)
                     continue
                 raise
+            except genai_errors.ServerError as exc:
+                last_exc = exc
+                logger.warning(
+                    "Gemini ServerError on %s: %s. Retrying attempt %s/%s...",
+                    model,
+                    exc,
+                    attempt + 1,
+                    total_attempts,
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 1.5, 10.0)
+                continue
+
         assert last_exc is not None
         raise last_exc
 

@@ -5,6 +5,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from app.db.models import Base
 from app.db.session import get_db
@@ -16,10 +17,9 @@ from app.services.bandit_service import seed_bandit_arms
 
 @pytest_asyncio.fixture
 async def client():
-    db_name = f"apitest_{uuid.uuid4().hex}"
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///file:{db_name}?mode=memory&cache=shared",
-        connect_args={"uri": True},
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -246,10 +246,9 @@ async def test_rate_limit_returns_429(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "2")
     get_settings.cache_clear()
 
-    db_name = f"apitest_ratelimit_{uuid.uuid4().hex}"
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///file:{db_name}?mode=memory&cache=shared",
-        connect_args={"uri": True},
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -365,4 +364,69 @@ async def test_prompt_template_crud_and_override_generation(client):
     # Soft delete template
     del_resp = await client.delete(f"/prompts/{tpl_id}")
     assert del_resp.status_code == 204
+
+    # Fetch single prompt template by ID
+    get_resp = await client.get(f"/prompts/{v2_id}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["id"] == v2_id
+
+    # Listing with active_only=false includes soft-deleted v1
+    all_resp = await client.get("/prompts/", params={"active_only": "false"})
+    assert all_resp.status_code == 200
+    all_ids = {t["id"] for t in all_resp.json()}
+    assert tpl_id in all_ids and v2_id in all_ids
+
+
+@pytest.mark.asyncio
+async def test_list_jobs_and_usage_and_bandit_admin_routes(client):
+    gen = await client.post(
+        "/content/generate",
+        json={
+            "brief": "Explain database indexing trade-offs.",
+            "job_type": "single",
+            "platform": "linkedin",
+        },
+    )
+    assert gen.status_code == 200
+    job_id = gen.json()["job_id"]
+
+    # Both GET /content/ and GET /content/jobs/recent alias return the job
+    list_root = await client.get("/content/", params={"limit": 10})
+    assert list_root.status_code == 200
+    assert any(j["job_id"] == job_id for j in list_root.json())
+
+    list_alias = await client.get("/content/jobs/recent", params={"limit": 10})
+    assert list_alias.status_code == 200
+    assert any(j["job_id"] == job_id for j in list_alias.json())
+
+    # GET /content/{job_id}/usage returns structured usage breakdown
+    usage = await client.get(f"/content/{job_id}/usage")
+    assert usage.status_code == 200
+    assert usage.json()["job_id"] == job_id
+    assert usage.json()["total_estimated_tokens"] >= 0
+
+    # Submit feedback, then verify GET /bandit/feedback audit log
+    detail = (await client.get(f"/content/{job_id}")).json()
+    version_id = detail["versions"][-1]["id"]
+    fb = await client.post(
+        f"/content/{job_id}/feedback",
+        json={"scope": "asset", "content_version_id": version_id, "rating": 5},
+    )
+    assert fb.status_code == 200
+
+    fb_logs = await client.get("/bandit/feedback", params={"limit": 10})
+    assert fb_logs.status_code == 200
+    assert any(item["job_id"] == job_id and item["rating"] == 5 for item in fb_logs.json())
+
+    # POST /bandit/reset single arm & all arms
+    reset_one = await client.post("/bandit/reset", json={"arm_id": "concise|linkedin"})
+    assert reset_one.status_code == 200
+    assert reset_one.json()["ok"] is True
+
+    reset_all = await client.post("/bandit/reset", json={})
+    assert reset_all.status_code == 200
+    assert reset_all.json()["ok"] is True
+    stats = (await client.get("/bandit/stats")).json()["arms"]
+    assert all(a["alpha"] == 1.0 and a["beta"] == 1.0 for a in stats)
+
 

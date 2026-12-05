@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -48,6 +49,7 @@ async def plan_and_draft(
     arm: Arm,
     temperature: float,
     prompt_template: PromptTemplate | None = None,
+    on_draft_start: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[str, str]:
     plan_override = (
         prompt_template.template
@@ -63,6 +65,8 @@ async def plan_and_draft(
         plan_prompt(brief, platform, arm.prompt_style, override=plan_override),
         temperature=temperature,
     )
+    if on_draft_start is not None:
+        await on_draft_start()
     draft = await llm.generate(
         draft_prompt(brief, platform, arm.prompt_style, plan, override=draft_override),
         temperature=temperature,
@@ -234,7 +238,9 @@ async def _run_single_pipeline(
     await set_status(
         session, job, JobStatus.planning, on_status, {"arm": action}
     )
-    await set_status(session, job, JobStatus.drafting, on_status)
+
+    async def _enter_drafting() -> None:
+        await set_status(session, job, JobStatus.drafting, on_status)
 
     _plan, draft = await plan_and_draft(
         llm,
@@ -243,6 +249,7 @@ async def _run_single_pipeline(
         arm,
         temperature=float(action["temperature"]),
         prompt_template=job.prompt_template,
+        on_draft_start=_enter_drafting,
     )
 
     version = ContentVersion(

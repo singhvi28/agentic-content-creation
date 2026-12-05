@@ -17,18 +17,23 @@ export const ResetPriorsModal: React.FC<ResetPriorsModalProps> = ({
   onReset,
 }) => {
   const [resetType, setResetType] = useState<'single' | 'all'>('single');
-  const [selectedArmId, setSelectedArmId] = useState<string>(arms[0]?.arm_id || '');
+  const [selectedArmId, setSelectedArmId] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
 
+  const effectiveArmId = selectedArmId || arms[0]?.arm_id || '';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (resetType === 'single' && !effectiveArmId) {
+      return;
+    }
     setIsSubmitting(true);
     try {
       if (resetType === 'all') {
         await onReset(undefined);
       } else {
-        await onReset(selectedArmId);
+        await onReset(effectiveArmId);
       }
       setSuccess(true);
       setTimeout(() => {
@@ -94,7 +99,7 @@ export const ResetPriorsModal: React.FC<ResetPriorsModalProps> = ({
               Select Arm to Reset
             </label>
             <select
-              value={selectedArmId}
+              value={effectiveArmId}
               onChange={(e) => setSelectedArmId(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-100 focus:outline-none focus:border-purple-500 cursor-pointer font-mono"
             >
@@ -117,7 +122,7 @@ export const ResetPriorsModal: React.FC<ResetPriorsModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || (resetType === 'single' && !effectiveArmId)}
             className={`flex items-center gap-2 px-5 py-2 text-white text-xs font-semibold rounded-xl shadow-lg transition-all cursor-pointer disabled:opacity-50 ${
               resetType === 'all'
                 ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'

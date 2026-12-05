@@ -39,6 +39,9 @@ async function handleResponse<T>(res: Response): Promise<T> {
     }
     throw new Error(`API Error (${res.status}): ${errorDetail}`);
   }
+  if (res.status === 204) {
+    return { ok: true } as T;
+  }
   return res.json();
 }
 
@@ -64,7 +67,7 @@ export const api = {
   },
 
   async listRecentJobs(limit: number = 30): Promise<JobSummaryOut[]> {
-    const res = await fetch(`${getBaseUrl()}/content/jobs/recent?limit=${limit}`);
+    const res = await fetch(`${getBaseUrl()}/content/?limit=${limit}`);
     return handleResponse<JobSummaryOut[]>(res);
   },
 
@@ -120,15 +123,13 @@ export const api = {
     if (stage && stage !== 'All Stages') {
       params.append('stage', stage);
     }
-    if (activeOnly) {
-      params.append('active_only', 'true');
-    }
-    const res = await fetch(`${getBaseUrl()}/prompts?${params.toString()}`);
+    params.append('active_only', String(activeOnly));
+    const res = await fetch(`${getBaseUrl()}/prompts/?${params.toString()}`);
     return handleResponse<PromptTemplateOut[]>(res);
   },
 
   async createPromptTemplate(data: PromptTemplateCreate): Promise<PromptTemplateOut> {
-    const res = await fetch(`${getBaseUrl()}/prompts`, {
+    const res = await fetch(`${getBaseUrl()}/prompts/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),

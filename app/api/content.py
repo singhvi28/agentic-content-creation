@@ -160,6 +160,7 @@ async def generate_content(
 
 
 @router.get("/", response_model=list[JobSummaryOut])
+@router.get("/jobs/recent", response_model=list[JobSummaryOut])
 async def list_jobs(
     limit: int = 50,
     offset: int = 0,
